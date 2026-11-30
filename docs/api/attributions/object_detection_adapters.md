@@ -1,5 +1,15 @@
 # Object detection adapters
 
+<sub>
+    <img src="https://upload.wikimedia.org/wikipedia/commons/d/d0/Google_Colaboratory_SVG_Logo.svg" width="20">
+</sub>[View YOLO pixel attribution tutorial](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM) |
+<sub>
+    <img src="https://upload.wikimedia.org/wikipedia/commons/d/d0/Google_Colaboratory_SVG_Logo.svg" width="20">
+</sub>[View DETR Holistic CRAFT tutorial](https://colab.research.google.com/drive/1_6NiU5eCjtwCbLz_HfJrCnHM-qC1iVos) |
+<sub>
+    <img src="https://upload.wikimedia.org/wikipedia/commons/9/91/Octicons-mark-github.svg" width="20">
+</sub>[View `xplique-adapters` repository](https://github.com/deel-ai/xplique-adapters)
+
 [`xplique-adapters`](https://github.com/deel-ai/xplique-adapters) is the optional,
 model-specific integration layer for Xplique. Release
 [0.1.0](https://github.com/deel-ai/xplique-adapters/releases/tag/0.1.0) provides
@@ -158,7 +168,8 @@ explanations = explainer(inputs, targets)
 channel-first layout. `requires_grad=False` is appropriate for this black-box example;
 gradient methods require `True` and a differentiable detector path. Native
 `HolisticCraftTorch` calls instead accept channel-first images and manage the decoder
-bridge internally.
+bridge internally. For a complete end-to-end walkthrough on Ultralytics YOLO, see the
+[YOLO runway attribution tutorial](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM).
 
 ## Concept explanations
 
@@ -171,6 +182,8 @@ the fitting dataset or activation locations. For class-focused discovery, curate
 input images. During importance estimation, `class_id` and `confidence` select reference
 detections; images without matches receive zero explanations. Concept localization
 instead explains a learned concept activation score, without an object detection operator.
+For a complete end-to-end walkthrough on DETR, see the
+[DETR Holistic CRAFT tutorial](https://colab.research.google.com/drive/1_6NiU5eCjtwCbLz_HfJrCnHM-qC1iVos).
 
 See the [companion README](https://github.com/deel-ai/xplique-adapters/tree/0.1.0#readme)
 for model-specific arguments and its

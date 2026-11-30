@@ -13,6 +13,11 @@ The [adapter integration guide](docs/api/attributions/object_detection_adapters.
 covers installation, supported models, output formats, and attribution examples for
 the published `xplique-adapters` package.
 
+| **Tutorial Name**                                           | Notebook                                                                                                                                                |
+| :---------------------------------------------------------- | :-----------------------------------------------------------------------------------------------------------------------------------------------------: |
+| Object detection attributions on YOLO (LARD-V2)             | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM) |
+| Holistic CRAFT for Object Detection on DETR (COCO Giraffes) | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1_6NiU5eCjtwCbLz_HfJrCnHM-qC1iVos) |
+
 ## Getting Started
 
 | **Tutorial Name**               | Notebook                                                                                                                                                           |
@@ -73,6 +78,7 @@ the published `xplique-adapters` package.
 | PyTorch models: Getting started       | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1bMlO29_0K3YnTQBbbyKQyRfo8YjvDbhe) |
 | Metrics: With PyTorch models          | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/16bEmYXzLEkUWLRInPU17QsodAIbjdhGP) |
 | Object detection on PyTorch model      | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) |
+| Object detection on YOLO with adapters | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM) |
 | Semantic Segmentation on PyTorch model | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1AHg7KO1fCOX5nZLGZfxkZ2-DLPPdSfbX) |
 
 
@@ -84,7 +90,7 @@ the published `xplique-adapters` package.
 | Automatic concept extraction | CRAFT TensorFlow | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1jmyhb89Bdz7H4G2KfK8uEVbSC-C_aht_) |
 | Automatic concept extraction | CRAFT PyTorch | [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/16Jn2pQy4gi2qQYZFnuW6ZNtVAYiNyJHO) |
 | Automatic concept extraction | Holistic CRAFT TensorFlow | [Documentation](docs/api/concepts/holistic_craft.md) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/19eg2uU95A_LW1hQ1ENrhGI41lLK35UHu) |
-| Automatic concept extraction | Holistic CRAFT PyTorch | [Documentation](docs/api/concepts/holistic_craft.md) |
+| Automatic concept extraction | Holistic CRAFT PyTorch | [Documentation](docs/api/concepts/holistic_craft.md) [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1_6NiU5eCjtwCbLz_HfJrCnHM-qC1iVos) |
 
 ## Feature Visualization
 

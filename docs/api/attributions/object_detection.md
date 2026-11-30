@@ -1,9 +1,10 @@
 # Object detection with Xplique
 
-[Attributions: Object Detection tutorial](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) </sub>
+- [Attributions: Object Detection tutorial](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) </sub>
+- [Attributions: Object Detection on YOLO with adapters](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM) <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1c4yeQfmjE6-LNg9dFYyWCxqbfiGpcomM) </sub>
 
 !!! tip "Concept-based object detection explanations"
-    For concept-level explanations of object detection models, see [Holistic CRAFT](../concepts/holistic_craft.md). Architecture-specific extractors are available in the optional [`xplique-adapters`](https://github.com/deel-ai/xplique-adapters) companion package.
+    For concept-level explanations of object detection models, see [Holistic CRAFT](../concepts/holistic_craft.md) and the [Holistic CRAFT on DETR tutorial](https://colab.research.google.com/drive/1_6NiU5eCjtwCbLz_HfJrCnHM-qC1iVos). Architecture-specific extractors are available in the optional [`xplique-adapters`](https://github.com/deel-ai/xplique-adapters) companion package.
 
 !!! tip "Ready-to-use detector adapters"
     For torchvision, Ultralytics YOLO, DETR, and KerasCV RetinaNet, start with the
