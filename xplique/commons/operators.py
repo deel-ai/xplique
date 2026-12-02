@@ -2,11 +2,22 @@
 Custom tensorflow operator for Attributions
 """
 
+from collections.abc import Sequence
+
+import numpy as np
 import tensorflow as tf
 from deprecated import deprecated
 
-from ..types import Callable, Optional
+from ..types import Callable, Optional, Union
 from ..utils_functions.object_detection import _EPSILON, _box_iou, _format_objects
+from ..utils_functions.pose_estimation import (
+    DEFAULT_AREA_SCALE,
+    _compute_pose_area,
+    _format_poses,
+    _keypoint_oks,
+    _resolve_sigmas,
+    _validate_pose_last_dim,
+)
 
 
 @tf.function
@@ -248,3 +259,210 @@ def object_detection_operator(
 
     objects = model(inputs)
     return tf.map_fn(batch_loop, (objects, targets), fn_output_signature=tf.float32)
+
+
+@tf.function
+def pose_estimation_operator(
+    model: Callable,
+    inputs: tf.Tensor,
+    targets: tf.Tensor,
+    keypoint_similarity_fn: Optional[Callable] = _keypoint_oks,
+    sigmas: Optional[Union[tf.Tensor, np.ndarray, Sequence[float]]] = None,
+    area_scale: float = DEFAULT_AREA_SCALE,
+    visibility_threshold: float = 0.0,
+    include_detection_probability: bool = True,
+    include_keypoint_confidence: bool = True,
+    include_box_iou: bool = False,
+) -> tf.Tensor:
+    """
+    Compute pose estimation similarity scores for a batch of samples using Object
+    Keypoint Similarity (OKS) and D-RISE-style multi-instance matching.
+
+    For each image, every reference pose in `targets` is matched to the predicted pose
+    with the highest pairwise similarity, and the best-match scores are averaged across
+    all reference poses in that image:
+
+    - Single reference pose per image (`targets` shape `(N, 5 + 3 * K)`): attributes
+      that pose instance (or a subset of its keypoints when unselected keypoints have
+      `v_k <= visibility_threshold`, see `xplique.utils_functions.select_keypoints`).
+    - Multiple reference poses per image (`targets` shape `(N, M_ref, 5 + 3 * K)`):
+      computes the largest matching score for each reference pose and averages them.
+
+    Pairwise pose similarity combines per-keypoint OKS (optionally weighted by predicted
+    keypoint confidence inside the masked keypoint average) with optional instance
+    detection confidence and bounding-box IoU:
+
+        pose_oks = sum_k(m_k * w_k * sim_k) / sum_k(m_k)
+        score    = pose_oks * det_proba * box_iou
+
+    where `m_k = 1` if `v_k > visibility_threshold` else `0`, `w_k` is the predicted
+    keypoint confidence when `include_keypoint_confidence=True` else `1`, and `sim_k`
+    defaults to the COCO OKS kernel:
+
+        sim_k = exp(-d_k^2 / (2 * (2 * sigma_k)^2 * (area + eps)))
+
+    Ref. COCO Keypoint Evaluation & YOLO-Pose (Maji et al., CVPRW 2022),
+    D-RISE (Petsiuk et al., 2021), PoseIG (He et al., CVPR 2023).
+
+    Parameters
+    ----------
+    model
+        Model returning pose predictions of shape `(N, M_pred, 5 + 3 * K)`.
+        Each row encodes
+        `[x1, y1, x2, y2, det_conf, x_0, y_0, c_0, ..., x_{K-1}, y_{K-1}, c_{K-1}]`.
+        For single-person models without bounding boxes, set `M_pred = 1`, `det_conf = 1.0`,
+        and either the image/crop box `[0, 0, W, H]` (or `[0, 0, 1, 1]` for normalized
+        coordinates) or `[0, 0, 0, 0]` to fall back to the visible-keypoint enclosing box.
+    inputs
+        Batched input samples to be explained. Expected shape `(N, H, W, C)`.
+    targets
+        Reference pose(s) to explain for each input, typically selected once on the
+        unperturbed inputs and kept fixed during attribution.
+        Shape `(N, 5 + 3 * K)` or `(N, M_ref, 5 + 3 * K)`, using the same coordinate
+        convention and keypoint ordering as `model(inputs)`.
+        Reference keypoint confidence/visibility entries `c_k <= visibility_threshold`
+        are excluded from the OKS average, enabling single-keypoint or limb-group
+        attribution while keeping the person bounding box for scale normalization.
+    keypoint_similarity_fn
+        Callable computing pairwise per-keypoint similarity of shape `(M_ref, M_pred, K)`
+        from `(ref_kpts_xy, pred_kpts_xy, ref_area, sigmas)`. Defaults to `_keypoint_oks`.
+    sigmas
+        Per-keypoint standard deviations of shape `(K,)`. When None, defaults to the
+        17 COCO sigmas (`COCO_SIGMAS`) if `K == 17`, or uniform `1 / K` otherwise.
+    area_scale
+        Positive scalar multiplying the bounding-box area `w * h` to obtain the OKS
+        scale area `s^2`. Defaults to `0.53`, matching the COCO `pycocotools` /
+        `xtcocotools` bbox-to-segmentation-mask area ratio. Set to `1.0` to use raw
+        bounding-box area (as in Ultralytics `KeypointLoss` or non-human skeletons).
+    visibility_threshold
+        Minimum reference keypoint visibility/confidence `v_k` required to include
+        keypoint `k` in the OKS average (`v_k > visibility_threshold`). Defaults to `0.0`.
+    include_detection_probability
+        Whether to multiply the pose similarity by the predicted instance confidence
+        `det_conf`. Defaults to True.
+    include_keypoint_confidence
+        Whether to weight each per-keypoint similarity term by its predicted keypoint
+        confidence `c_k` inside the masked keypoint average. Defaults to True.
+    include_box_iou
+        Whether to also multiply pairwise pose similarity by bounding-box IoU between
+        reference and predicted boxes. Defaults to False (COCO matches poses by OKS).
+
+    Returns
+    -------
+    scores
+        Pose estimation similarity scores of shape `(N,)`, dtype `tf.float32`.
+        An image with no valid predictions, no valid references, or no visible
+        reference keypoints receives `0.0`.
+
+    Notes
+    -----
+    - All-zero rows in predictions and references are ignored as padding.
+    - Pure OKS (`include_detection_probability=False, include_keypoint_confidence=False`)
+      has a smooth maximum at zero displacement (`d_k = 0`), so single-point gradient
+      methods (`Saliency`, `GradientInput`) evaluated at the unperturbed prediction have
+      zero gradient with respect to keypoint coordinates. Use perturbation methods
+      (`Rise`, `Occlusion`, `SobolAttributionMethod`, `HsicAttributionMethod`), path
+      methods (`IntegratedGradients`), variance methods (`SquareGrad`, `VarGrad`), or
+      keep confidence terms enabled for non-zero single-point confidence gradients.
+    """
+    if area_scale <= 0.0:
+        raise ValueError(f"`area_scale` must be strictly positive, got {area_scale}.")
+
+    similarity_fn = _keypoint_oks if keypoint_similarity_fn is None else keypoint_similarity_fn
+
+    predictions = tf.cast(model(inputs), tf.float32)
+    targets_tensor = tf.cast(targets, tf.float32)
+
+    pred_static_dim = predictions.shape[-1]
+    target_static_dim = targets_tensor.shape[-1]
+    if pred_static_dim is not None:
+        nb_keypoints_static = _validate_pose_last_dim(int(pred_static_dim))
+    else:
+        nb_keypoints_static = None
+
+    if target_static_dim is not None:
+        target_kpts_static = _validate_pose_last_dim(int(target_static_dim))
+        if nb_keypoints_static is not None and nb_keypoints_static != target_kpts_static:
+            raise ValueError(
+                f"Predictions ({int(pred_static_dim)}) and targets ({int(target_static_dim)}) "
+                "must encode the same number of keypoints."
+            )
+        nb_keypoints_static = target_kpts_static
+
+    nb_keypoints: Union[int, tf.Tensor] = (
+        nb_keypoints_static
+        if nb_keypoints_static is not None
+        else (tf.shape(predictions)[-1] - 5) // 3
+    )
+    resolved_sigmas = _resolve_sigmas(sigmas, nb_keypoints)
+
+    def batch_loop(args):
+        poses, poses_ref = args
+
+        # Reshape instead of branching so TensorFlow retains a statically known rank.
+        poses_ref = tf.reshape(poses_ref, (-1, tf.shape(poses_ref)[-1]))
+        poses_ref = tf.ensure_shape(poses_ref, [None, target_static_dim])
+
+        # Tensor-mode pose outputs are zero-padded to equalize batch shapes.
+        poses = tf.boolean_mask(poses, tf.reduce_any(tf.not_equal(poses, 0.0), axis=-1))
+        poses_ref = tf.boolean_mask(poses_ref, tf.reduce_any(tf.not_equal(poses_ref, 0.0), axis=-1))
+
+        def compute_score():
+            pred_boxes, pred_det_proba, pred_kpts_xy, pred_kpts_conf = _format_poses(poses)
+            ref_boxes, _, ref_kpts_xy, ref_kpts_vis = _format_poses(poses_ref)
+
+            # Active keypoints in reference pose: (M_ref, K)
+            valid_mask = tf.cast(ref_kpts_vis > visibility_threshold, tf.float32)
+            ref_area = _compute_pose_area(ref_boxes, ref_kpts_xy, valid_mask, area_scale=area_scale)
+
+            # Pairwise per-keypoint similarity: (M_ref, M_pred, K)
+            kpt_sim = similarity_fn(ref_kpts_xy, pred_kpts_xy, ref_area, resolved_sigmas)
+
+            # Optionally weight per-keypoint similarity by predicted keypoint confidence
+            weighted_kpt_sim = tf.cond(
+                tf.cast(include_keypoint_confidence, tf.bool),
+                true_fn=lambda: kpt_sim * tf.expand_dims(pred_kpts_conf, axis=0),
+                false_fn=lambda: kpt_sim,
+            )
+
+            # Masked average over active keypoints: (M_ref, M_pred)
+            mask_expanded = tf.expand_dims(valid_mask, axis=1)
+            valid_count = tf.reduce_sum(mask_expanded, axis=-1)
+            pose_similarity = tf.math.divide_no_nan(
+                tf.reduce_sum(weighted_kpt_sim * mask_expanded, axis=-1),
+                valid_count,
+            )
+
+            # Optional instance detection probability: (M_pred,)
+            detection_probability = tf.squeeze(pred_det_proba, axis=1)
+            detection_probability = tf.cond(
+                tf.cast(include_detection_probability, tf.bool),
+                true_fn=lambda: detection_probability,
+                false_fn=lambda: tf.ones_like(detection_probability),
+            )
+
+            # Optional bounding-box IoU: (M_ref, M_pred)
+            box_iou = tf.cond(
+                tf.cast(include_box_iou, tf.bool),
+                true_fn=lambda: _box_iou(
+                    tf.expand_dims(ref_boxes, axis=1),
+                    tf.expand_dims(pred_boxes, axis=0),
+                ),
+                false_fn=lambda: tf.ones_like(pose_similarity),
+            )
+
+            pairwise_scores = (
+                pose_similarity * tf.expand_dims(detection_probability, axis=0) * box_iou
+            )
+
+            # Select the highest-scoring predicted pose for each reference pose, then average.
+            ref_pose_scores = tf.reduce_max(pairwise_scores, axis=1)
+            return tf.reduce_mean(ref_pose_scores)
+
+        return tf.cond(
+            tf.logical_and(tf.shape(poses)[0] > 0, tf.shape(poses_ref)[0] > 0),
+            compute_score,
+            lambda: tf.constant(0.0, dtype=tf.float32),
+        )
+
+    return tf.map_fn(batch_loop, (predictions, targets_tensor), fn_output_signature=tf.float32)
