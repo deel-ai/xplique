@@ -126,7 +126,7 @@ Select reference poses once on the unperturbed inputs and keep them fixed throug
 
 ### Explaining a single keypoint or limb group
 
-Use `xplique.utils_functions.select_keypoints` to zero out unselected keypoint visibility entries while keeping the person's bounding box intact for OKS scale normalization:
+Use `xplique.utils_functions.select_keypoints` to zero out unselected keypoint visibility entries while keeping the person's bounding box intact for OKS scale normalization (when a reference pose has a missing/zero box such as `[0, 0, 0, 0]`, `select_keypoints` first fills its bounding box with the enclosing box of all visible keypoints before masking so that scale remains anchored to the full person):
 
 ```python
 from xplique.utils_functions import select_keypoints

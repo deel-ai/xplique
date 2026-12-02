@@ -230,6 +230,11 @@ def test_visibility_masking_and_select_keypoints():
     masked_padded = select_keypoints(padded_ref, [0, 2])
     np.testing.assert_allclose(masked_padded.numpy()[0, 1], 0.0)
 
+    # Rank-1 target input is supported and preserves shape
+    single_rank1 = select_keypoints(ref[0], 1)
+    assert single_rank1.shape == ref[0].shape
+    np.testing.assert_allclose(single_rank1.numpy()[5 + 2 :: 3], [0.0, 1.0, 0.0, 0.0])
+
     # Validation errors on select_keypoints
     with pytest.raises(ValueError):
         select_keypoints(ref, [])
@@ -486,15 +491,41 @@ def test_all_invisible_keypoints_and_zero_bbox_fallback():
     )
     np.testing.assert_allclose(score_nobox.numpy(), score_enclosing.numpy(), rtol=1e-6, atol=1e-6)
 
-    # 3. Single visible keypoint + zero bbox stays finite (no NaN/Inf)
+    # 3. Single visible keypoint + zero bbox has zero fallback area: exact match -> 1.0,
+    # displaced -> 0.0 (no NaN/Inf).
     ref_point = tf.constant(
         [_make_pose_row([0.0, 0.0, 0.0, 0.0], 1.0, [(50.0, 50.0, 1.0), (0.0, 0.0, 0.0)])]
     )
-    pred_point = tf.constant(
+    pred_point_exact = tf.constant(
+        [[_make_pose_row([0.0, 0.0, 0.0, 0.0], 1.0, [(50.0, 50.0, 1.0), (0.0, 0.0, 0.0)])]]
+    )
+    pred_point_displaced = tf.constant(
         [[_make_pose_row([0.0, 0.0, 0.0, 0.0], 1.0, [(51.0, 50.0, 1.0), (0.0, 0.0, 0.0)])]]
     )
-    score_point = xplique.Tasks.POSE_ESTIMATION_KEYPOINTS(lambda _: pred_point, inputs, ref_point)
-    assert np.all(np.isfinite(score_point.numpy()))
+    score_point_exact = xplique.Tasks.POSE_ESTIMATION_KEYPOINTS(
+        lambda _: pred_point_exact, inputs, ref_point
+    )
+    score_point_displaced = xplique.Tasks.POSE_ESTIMATION_KEYPOINTS(
+        lambda _: pred_point_displaced, inputs, ref_point
+    )
+    np.testing.assert_allclose(score_point_exact.numpy(), [1.0], atol=1e-6)
+    np.testing.assert_allclose(score_point_displaced.numpy(), [0.0], atol=1e-6)
+
+    # 4. Zero bbox + select_keypoints anchors OKS scale to the full-person enclosing box
+    # computed before masking, matching an explicitly boxed reference even for a single keypoint.
+    single_nobox = select_keypoints(ref_nobox, 0)
+    single_boxed = select_keypoints(ref_with_enclosing, 0)
+    np.testing.assert_allclose(single_nobox.numpy()[0, :4], [100.0, 100.0, 200.0, 150.0], atol=1e-6)
+    score_single_nobox = xplique.Tasks.POSE_ESTIMATION_KEYPOINTS(
+        lambda _: pred_nobox, inputs, single_nobox
+    )
+    score_single_boxed = xplique.Tasks.POSE_ESTIMATION_KEYPOINTS(
+        lambda _: pred_nobox, inputs, single_boxed
+    )
+    assert score_single_nobox.numpy()[0] > 0.9
+    np.testing.assert_allclose(
+        score_single_nobox.numpy(), score_single_boxed.numpy(), rtol=1e-6, atol=1e-6
+    )
 
 
 def test_validation_errors():

@@ -182,6 +182,49 @@ def _resolve_sigmas(
     return sigmas_tensor
 
 
+def _enclosing_keypoint_boxes(
+    keypoints_xy: tf.Tensor,
+    valid_mask: tf.Tensor,
+) -> Tuple[tf.Tensor, tf.Tensor]:
+    """
+    Compute the tight enclosing XYXY bounding box of valid keypoints for each pose.
+
+    Parameters
+    ----------
+    keypoints_xy
+        Keypoint coordinates of shape `(M, K, 2)`.
+    valid_mask
+        Binary mask of shape `(M, K)` with `1.0` for active keypoints and `0.0` otherwise.
+
+    Returns
+    -------
+    enclosing_boxes
+        Bounding boxes of shape `(M, 4)` in XYXY format (`[0, 0, 0, 0]` when no keypoint is valid).
+    has_valid
+        Boolean tensor of shape `(M,)` indicating whether each pose has at least one valid keypoint.
+    """
+    # Anchor invalid keypoints to the masked mean so min/max ignore them without using +/-inf.
+    valid_bool = tf.expand_dims(valid_mask > 0.0, axis=-1)
+    has_valid = tf.reduce_any(valid_mask > 0.0, axis=-1)
+    mask_exp = tf.expand_dims(valid_mask, axis=-1)
+    valid_count = tf.reduce_sum(mask_exp, axis=1, keepdims=True)
+    mean_xy = tf.math.divide_no_nan(
+        tf.reduce_sum(keypoints_xy * mask_exp, axis=1, keepdims=True),
+        valid_count,
+    )
+    safe_kpts_xy = tf.where(valid_bool, keypoints_xy, mean_xy)
+
+    kpt_min = tf.reduce_min(safe_kpts_xy, axis=1)
+    kpt_max = tf.reduce_max(safe_kpts_xy, axis=1)
+    enclosing_boxes = tf.concat([kpt_min, kpt_max], axis=-1)
+    enclosing_boxes = tf.where(
+        tf.expand_dims(has_valid, axis=-1),
+        enclosing_boxes,
+        tf.zeros_like(enclosing_boxes),
+    )
+    return enclosing_boxes, has_valid
+
+
 def _compute_pose_area(
     boxes: tf.Tensor,
     keypoints_xy: tf.Tensor,
@@ -216,21 +259,10 @@ def _compute_pose_area(
     box_h = tf.maximum(boxes[:, 3] - boxes[:, 1], 0.0)
     box_area = box_w * box_h * area_scale
 
-    # Anchor invalid keypoints to the masked mean so min/max ignore them without using +/-inf.
-    valid_bool = tf.expand_dims(valid_mask > 0.0, axis=-1)
-    has_valid = tf.reduce_any(valid_mask > 0.0, axis=-1)
-    mask_exp = tf.expand_dims(valid_mask, axis=-1)
-    valid_count = tf.reduce_sum(mask_exp, axis=1, keepdims=True)
-    mean_xy = tf.math.divide_no_nan(
-        tf.reduce_sum(keypoints_xy * mask_exp, axis=1, keepdims=True),
-        valid_count,
-    )
-    safe_kpts_xy = tf.where(valid_bool, keypoints_xy, mean_xy)
-
-    kpt_min = tf.reduce_min(safe_kpts_xy, axis=1)
-    kpt_max = tf.reduce_max(safe_kpts_xy, axis=1)
-    kpt_span = tf.maximum(kpt_max - kpt_min, 0.0)
-    kpt_area = kpt_span[:, 0] * kpt_span[:, 1] * area_scale
+    enclosing_boxes, has_valid = _enclosing_keypoint_boxes(keypoints_xy, valid_mask)
+    kpt_w = tf.maximum(enclosing_boxes[:, 2] - enclosing_boxes[:, 0], 0.0)
+    kpt_h = tf.maximum(enclosing_boxes[:, 3] - enclosing_boxes[:, 1], 0.0)
+    kpt_area = kpt_w * kpt_h * area_scale
     kpt_area = tf.where(has_valid, kpt_area, tf.zeros_like(kpt_area))
 
     return tf.where(box_area > 0.0, box_area, kpt_area)
@@ -280,6 +312,7 @@ def _keypoint_oks(
 def select_keypoints(
     targets: Union[tf.Tensor, np.ndarray],
     keypoint_indices: Union[int, Sequence[int]],
+    visibility_threshold: float = 0.0,
 ) -> tf.Tensor:
     """
     Mask a pose target tensor to explain only a selected keypoint or subset of keypoints.
@@ -287,6 +320,10 @@ def select_keypoints(
     Sets the visibility/confidence entry (`c_k`) of unselected keypoints to `0.0`
     while preserving the bounding box `[x1, y1, x2, y2]` and instance confidence so
     that OKS scale normalization remains anchored to the full person instance.
+    If a reference pose has a missing or zero-area bounding box (such as `[0, 0, 0, 0]`
+    from a keypoint-only model), its bounding box is first populated with the enclosing
+    box of all keypoints with `c_k > visibility_threshold` before masking so that
+    selecting a subset of keypoints does not shrink or collapse the OKS scale.
 
     Parameters
     ----------
@@ -297,6 +334,9 @@ def select_keypoints(
         Index or sequence of keypoint indices in `[0, K - 1]` to retain.
         For COCO 17-keypoint models, e.g. `9` selects the left wrist and
         `[6, 8, 10]` selects the right arm (shoulder, elbow, wrist).
+    visibility_threshold
+        Minimum keypoint visibility/confidence `c_k` used to identify visible keypoints
+        when populating a missing/zero-area bounding box before masking. Defaults to `0.0`.
 
     Returns
     -------
@@ -328,10 +368,27 @@ def select_keypoints(
             f"Keypoint indices must be in [0, {nb_keypoints - 1}], got invalid indices: {invalid}."
         )
 
+    orig_shape = tf.shape(targets_tensor)
+    flat_targets = tf.reshape(targets_tensor, (-1, last_dim))
+    boxes, _, keypoints_xy, keypoints_vis = _format_poses(flat_targets)
+    valid_mask = tf.cast(keypoints_vis > visibility_threshold, tf.float32)
+
+    box_area = tf.maximum(boxes[:, 2] - boxes[:, 0], 0.0) * tf.maximum(
+        boxes[:, 3] - boxes[:, 1], 0.0
+    )
+    enclosing_boxes, _ = _enclosing_keypoint_boxes(keypoints_xy, valid_mask)
+    enclosing_area = tf.maximum(enclosing_boxes[:, 2] - enclosing_boxes[:, 0], 0.0) * tf.maximum(
+        enclosing_boxes[:, 3] - enclosing_boxes[:, 1], 0.0
+    )
+    use_enclosing = tf.logical_and(box_area <= 0.0, enclosing_area > 0.0)
+    resolved_boxes = tf.where(tf.expand_dims(use_enclosing, axis=-1), enclosing_boxes, boxes)
+    flat_targets = tf.concat([resolved_boxes, flat_targets[:, 4:]], axis=-1)
+
     selected = set(indices)
     mask = np.ones((last_dim,), dtype=np.float32)
     for kpt_idx in range(nb_keypoints):
         if kpt_idx not in selected:
             mask[5 + 3 * kpt_idx + 2] = 0.0
 
-    return targets_tensor * tf.constant(mask, dtype=tf.float32)
+    masked = tf.reshape(flat_targets * tf.constant(mask, dtype=tf.float32), orig_shape)
+    return tf.ensure_shape(masked, targets_tensor.shape)
