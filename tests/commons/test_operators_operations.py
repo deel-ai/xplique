@@ -9,6 +9,7 @@ import xplique
 from xplique.commons.exceptions import InvalidOperatorException
 from xplique.commons.operators import (
     object_detection_operator,
+    pose_estimation_operator,
     predictions_operator,
     semantic_segmentation_operator,
 )
@@ -59,6 +60,9 @@ def test_get_operator():
         "object detection box position",
         "object detection box proba",
         "object detection box class",
+        "pose estimation",
+        "pose estimation keypoints",
+        "pose estimation keypoints proba",
     ]
 
     tasks_name = [task.name for task in Tasks]
@@ -71,6 +75,11 @@ def test_get_operator():
     )  # TODO, change when there is a real regression operator
     assert get_operator(Tasks.OBJECT_DETECTION) is object_detection_operator
     assert get_operator(Tasks.SEMANTIC_SEGMENTATION) is semantic_segmentation_operator
+    assert get_operator(Tasks.POSE_ESTIMATION) is pose_estimation_operator
+    assert get_operator(Tasks.POSE_ESTIMATION_KEYPOINTS) is Tasks.POSE_ESTIMATION_KEYPOINTS
+    assert (
+        get_operator(Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA) is Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA
+    )
 
     # get by string
     assert get_operator("classification") is predictions_operator
@@ -79,6 +88,9 @@ def test_get_operator():
     )  # TODO, change when there is a real regression operator
     assert get_operator("object detection") is object_detection_operator
     assert get_operator("semantic segmentation") is semantic_segmentation_operator
+    assert get_operator("pose estimation") is pose_estimation_operator
+    assert get_operator("pose estimation keypoints") is Tasks.POSE_ESTIMATION_KEYPOINTS
+    assert get_operator("pose estimation keypoints proba") is Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA
 
     # assert a not valid string does not work
     with pytest.raises(AssertionError):
