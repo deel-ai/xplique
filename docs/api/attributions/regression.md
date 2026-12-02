@@ -14,6 +14,7 @@ With the [operator's api](api_attributions.md#tasks-and-operator) you can treat 
 | :------------------------------------------------- | :---------------------------------------------------------- | :------------ |
 | [Classification](classification.md)               | `CLASSIFICATION`        | <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1XproaVxXjO9nrBSyyy7BuKJ1vy21iHs2) </sub> |
 | [Object Detection](object_detection.md)           | `OBJECT_DETECTION`      | <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1X3Yq7BduMKqTA0XEheoVIpOo3IvOrzWL) </sub> |
+| [Pose Estimation](pose_estimation.md)             | `POSE_ESTIMATION`       | — |
 | **Regression**                                     | `REGRESSION`            | <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1pjDJmAa9oeSquYtbYh6tksU6eTmObIcq) </sub> |
 | [Semantic Segmentation](semantic_segmentation.md) | `SEMANTIC_SEGMENTATION` | <sub> [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/drive/1AHg7KO1fCOX5nZLGZfxkZ2-DLPPdSfbX) </sub> |
 
