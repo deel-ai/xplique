@@ -61,7 +61,7 @@ Method(model, operator=xplique.Tasks.POSE_ESTIMATION)
 
 The pose estimation operator combines **Object Keypoint Similarity (OKS)** (from COCO keypoint evaluation and OKS-based pose losses such as YOLO-Pose[^1]) with **D-RISE-style multi-instance matching**[^2]:
 
-- **Multi-person matching**: Multi-person pose detectors predict an unordered, variable number of person instances under perturbation. For each reference pose $r$, the operator selects the predicted pose $\hat{r}$ with the largest pairwise similarity score, then averages over all reference poses in the image.
+- **Multi-person matching**: Multi-person pose detectors predict an unordered, variable number of person instances under perturbation. For each active reference pose $r$ (having at least one keypoint with $v_{r,k} > \text{visibility\_threshold}$), the operator selects the predicted pose $\hat{r}$ with the largest pairwise similarity score, then averages over active reference poses in the image. Reference poses with no active keypoints are dropped from the average (rather than contributing `0.0`) so that occluded or masked-out secondary poses do not dilute the active poses' score.
 - **Pairwise pose similarity**:
 
 $$
@@ -110,7 +110,7 @@ All-zero rows are ignored as padding to accommodate variable detection counts ac
 
 ### Single-person and heatmap models (adapters)
 
-- **Single-person coordinate models** (e.g., MoveNet SinglePose): output `(N, 1, 5 + 3 * K)` with `det_conf = 1.0` and either the image/crop box (`[0, 0, W, H]` or `[0, 0, 1, 1]`) or `[0, 0, 0, 0]` (the operator falls back to the enclosing box of visible reference keypoints when the reference bbox area is zero).
+- **Single-person coordinate models** (e.g., MoveNet SinglePose): output `(N, 1, 5 + 3 * K)` with `det_conf = 1.0` and either the image/crop box (`[0, 0, W, H]` or `[0, 0, 1, 1]`) or `[0, 0, 0, 0]` (the operator falls back to the enclosing box of visible reference keypoints when the reference bbox area is zero; keep `include_box_iou=False` in this case because zero-area boxes always yield `0.0` IoU).
 - **Multi-person PyTorch detectors** (e.g., Ultralytics YOLO11-pose, Torchvision Keypoint R-CNN, YOLO-NAS-Pose): wrap the model in a thin adapter returning padded `(N, M_pred, 5 + 3 * K)` tensors and bridge it with [`TorchWrapper`](pytorch.md). Use raw pre-NMS outputs when gradients are needed.
 - **Top-down heatmap / SimCC models** (e.g., HuggingFace ViTPose, MMPose RTMPose): either decode heatmaps/SimCC to `(N, 1, 5 + 3 * K)` inside an adapter (using differentiable soft-argmax if gradients are required), or pass NHWC heatmaps `(N, H_hm, W_hm, K)` directly to [`Tasks.SEMANTIC_SEGMENTATION`](semantic_segmentation.md) with a peak/Gaussian keypoint target mask.
 

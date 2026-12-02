@@ -235,6 +235,21 @@ def test_visibility_masking_and_select_keypoints():
     assert single_rank1.shape == ref[0].shape
     np.testing.assert_allclose(single_rank1.numpy()[5 + 2 :: 3], [0.0, 1.0, 0.0, 0.0])
 
+    # Non-zero visibility_threshold filters reference keypoints with v_k <= threshold
+    ref_thresh = tf.constant(
+        [
+            _make_pose_row(
+                box,
+                1.0,
+                [(10.0, 10.0, 0.9), (50.0, 50.0, 0.4), (80.0, 80.0, 0.9), (90.0, 20.0, 0.0)],
+            )
+        ]
+    )
+    score_thresh = pose_estimation_operator(
+        lambda _: pred_a, inputs, ref_thresh, visibility_threshold=0.5
+    )
+    np.testing.assert_allclose(score_thresh.numpy(), [expected_group], rtol=1e-5, atol=1e-6)
+
     # Validation errors on select_keypoints
     with pytest.raises(ValueError):
         select_keypoints(ref, [])
@@ -281,7 +296,30 @@ def test_multi_person_matching_and_variants():
     both_score = xplique.Tasks.POSE_ESTIMATION(lambda _: preds, inputs, ref_both)
     np.testing.assert_allclose(both_score.numpy(), [0.5 * (0.56 + 0.30)], rtol=1e-5, atol=1e-6)
 
-    # Custom keypoint similarity callable (e.g., PCK with threshold 15px)
+    # Inactive reference poses (no keypoints above visibility_threshold) are dropped rather
+    # than diluting the average over active reference poses.
+    ref_b_low_vis = _make_pose_row(box_b, 1.0, [(210.0, 210.0, 0.2), (290.0, 290.0, 0.2)])
+    ref_mixed_vis = tf.constant([[ref_a, ref_b_low_vis]])
+    mixed_score = pose_estimation_operator(
+        lambda _: preds,
+        inputs,
+        ref_mixed_vis,
+        visibility_threshold=0.5,
+    )
+    np.testing.assert_allclose(mixed_score.numpy(), [0.56], rtol=1e-5, atol=1e-6)
+
+    # Custom keypoint similarity callable (e.g., PCK with threshold 15px) on displaced predictions
+    # where PCK (1 of 2 keypoints within 15px -> 0.5) disagrees with default OKS.
+    pred_displaced = tf.constant(
+        [
+            [
+                _make_pose_row(
+                    box_a, 1.0, [(20.0, 10.0, 1.0), (110.0, 90.0, 1.0)]
+                )  # d = [10px, 20px]
+            ]
+        ]
+    )
+
     def pck_similarity(ref_xy, pred_xy, _ref_area, _sigmas):
         dist = tf.sqrt(
             tf.reduce_sum(
@@ -292,14 +330,22 @@ def test_multi_person_matching_and_variants():
         return tf.cast(dist <= 15.0, tf.float32)
 
     pck_score = pose_estimation_operator(
-        lambda _: preds,
+        lambda _: pred_displaced,
         inputs,
         ref_single,
         keypoint_similarity_fn=pck_similarity,
         include_detection_probability=False,
         include_keypoint_confidence=False,
     )
-    np.testing.assert_allclose(pck_score.numpy(), [1.0], rtol=1e-6, atol=1e-6)
+    oks_displaced = pose_estimation_operator(
+        lambda _: pred_displaced,
+        inputs,
+        ref_single,
+        include_detection_probability=False,
+        include_keypoint_confidence=False,
+    )
+    np.testing.assert_allclose(pck_score.numpy(), [0.5], rtol=1e-6, atol=1e-6)
+    assert not np.isclose(pck_score.numpy()[0], oks_displaced.numpy()[0], atol=1e-2)
 
 
 def test_gradient_properties_and_ig_completeness():

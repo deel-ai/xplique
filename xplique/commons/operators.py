@@ -278,15 +278,18 @@ def pose_estimation_operator(
     Compute pose estimation similarity scores for a batch of samples using Object
     Keypoint Similarity (OKS) and D-RISE-style multi-instance matching.
 
-    For each image, every reference pose in `targets` is matched to the predicted pose
+    For each image, every active reference pose in `targets` (i.e. with at least one
+    keypoint satisfying `v_k > visibility_threshold`) is matched to the predicted pose
     with the highest pairwise similarity, and the best-match scores are averaged across
-    all reference poses in that image:
+    those active reference poses:
 
     - Single reference pose per image (`targets` shape `(N, 5 + 3 * K)`): attributes
       that pose instance (or a subset of its keypoints when unselected keypoints have
       `v_k <= visibility_threshold`, see `xplique.utils_functions.select_keypoints`).
     - Multiple reference poses per image (`targets` shape `(N, M_ref, 5 + 3 * K)`):
-      computes the largest matching score for each reference pose and averages them.
+      computes the largest matching score for each active reference pose and averages
+      them. Reference poses with no active keypoints are dropped from the average so
+      that occluded or masked-out secondary poses do not dilute the active poses' score.
 
     Pairwise pose similarity combines per-keypoint OKS (optionally weighted by predicted
     keypoint confidence inside the masked keypoint average) with optional instance
@@ -312,7 +315,9 @@ def pose_estimation_operator(
         `[x1, y1, x2, y2, det_conf, x_0, y_0, c_0, ..., x_{K-1}, y_{K-1}, c_{K-1}]`.
         For single-person models without bounding boxes, set `M_pred = 1`, `det_conf = 1.0`,
         and either the image/crop box `[0, 0, W, H]` (or `[0, 0, 1, 1]` for normalized
-        coordinates) or `[0, 0, 0, 0]` to fall back to the visible-keypoint enclosing box.
+        coordinates) or `[0, 0, 0, 0]` to fall back to the visible-keypoint enclosing box
+        (keep `include_box_iou=False` when using `[0, 0, 0, 0]`, as zero-area boxes
+        always yield `0.0` IoU).
     inputs
         Batched input samples to be explained. Expected shape `(N, H, W, C)`.
     targets
@@ -346,17 +351,23 @@ def pose_estimation_operator(
     include_box_iou
         Whether to also multiply pairwise pose similarity by bounding-box IoU between
         reference and predicted boxes. Defaults to False (COCO matches poses by OKS).
+        Requires non-degenerate bounding boxes: zero-area boxes such as `[0, 0, 0, 0]`
+        always yield `0.0` IoU.
 
     Returns
     -------
     scores
         Pose estimation similarity scores of shape `(N,)`, dtype `tf.float32`.
-        An image with no valid predictions, no valid references, or no visible
-        reference keypoints receives `0.0`.
+        An image with no valid predictions, no valid references, or no reference pose
+        containing active keypoints receives `0.0`.
 
     Notes
     -----
     - All-zero rows in predictions and references are ignored as padding.
+    - Reference poses with no active keypoints (`v_k <= visibility_threshold` for all `k`)
+      are excluded from the per-image average rather than contributing `0.0`, so that
+      applying `visibility_threshold` or `select_keypoints` to multi-person targets does
+      not dilute the score of the remaining active reference poses.
     - Pure OKS (`include_detection_probability=False, include_keypoint_confidence=False`)
       has a smooth maximum at zero displacement (`d_k = 0`), so single-point gradient
       methods (`Saliency`, `GradientInput`) evaluated at the unperturbed prediction have
@@ -455,9 +466,15 @@ def pose_estimation_operator(
                 pose_similarity * tf.expand_dims(detection_probability, axis=0) * box_iou
             )
 
-            # Select the highest-scoring predicted pose for each reference pose, then average.
+            # Select the highest-scoring predicted pose for each reference pose, then average
+            # only over reference poses that have at least one active keypoint so inactive
+            # references do not dilute the image score.
+            active_refs = tf.cast(tf.reduce_any(valid_mask > 0.0, axis=-1), tf.float32)
             ref_pose_scores = tf.reduce_max(pairwise_scores, axis=1)
-            return tf.reduce_mean(ref_pose_scores)
+            return tf.math.divide_no_nan(
+                tf.reduce_sum(ref_pose_scores * active_refs),
+                tf.reduce_sum(active_refs),
+            )
 
         return tf.cond(
             tf.logical_and(tf.shape(poses)[0] > 0, tf.shape(poses_ref)[0] > 0),
