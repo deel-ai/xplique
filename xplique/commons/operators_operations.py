@@ -13,6 +13,7 @@ from .callable_operations import predictions_one_hot_callable
 from .exceptions import no_gradients_available, raise_invalid_operator
 from .operators import (  # regression_operator,
     object_detection_operator,
+    pose_estimation_operator,
     predictions_operator,
     semantic_segmentation_operator,
 )
@@ -61,6 +62,28 @@ class Tasks(Enum):
             include_classification_score=True,
         )
 
+    POSE_ESTIMATION = pose_estimation_operator
+
+    # pose estimation operator limited to keypoint OKS localization
+    def POSE_ESTIMATION_KEYPOINTS(model, inputs, targets):
+        return pose_estimation_operator(
+            model,
+            inputs,
+            targets,
+            include_detection_probability=False,
+            include_keypoint_confidence=False,
+        )
+
+    # pose estimation operator combining keypoint OKS and keypoint confidence
+    def POSE_ESTIMATION_KEYPOINTS_PROBA(model, inputs, targets):
+        return pose_estimation_operator(
+            model,
+            inputs,
+            targets,
+            include_detection_probability=False,
+            include_keypoint_confidence=True,
+        )
+
     @staticmethod
     def from_string(operator_name: str) -> "Tasks":
         """
@@ -69,8 +92,7 @@ class Tasks(Enum):
         Parameters
         ----------
         operator_name
-            String indicating the operator to restore: must be one
-            of 'classification' or 'regression'
+            String indicating the operator to restore.
 
         Returns
         -------
@@ -86,6 +108,9 @@ class Tasks(Enum):
             "object detection box position": Tasks.OBJECT_DETECTION_BOX_POSITION,
             "object detection box proba": Tasks.OBJECT_DETECTION_BOX_PROBA,
             "object detection box class": Tasks.OBJECT_DETECTION_BOX_CLASS,
+            "pose estimation": Tasks.POSE_ESTIMATION,
+            "pose estimation keypoints": Tasks.POSE_ESTIMATION_KEYPOINTS,
+            "pose estimation keypoints proba": Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA,
         }
 
         assert operator_name in string_to_tasks, (

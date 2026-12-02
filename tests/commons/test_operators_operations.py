@@ -9,6 +9,7 @@ import xplique
 from xplique.commons.exceptions import InvalidOperatorException
 from xplique.commons.operators import (
     object_detection_operator,
+    pose_estimation_operator,
     predictions_operator,
     semantic_segmentation_operator,
 )
@@ -50,6 +51,12 @@ def test_check_operator():
             pass
 
 
+def _task_attributes(tasks_cls):
+    # `Tasks` stores callables and `@tf.function` descriptors rather than Enum members,
+    # so `list(Tasks)` and `dir(Tasks)` omit them; inspect the class namespace directly.
+    return {name: getattr(tasks_cls, name) for name in vars(tasks_cls) if name.isupper()}
+
+
 def test_get_operator():
     possible_tasks = [
         "classification",
@@ -59,18 +66,32 @@ def test_get_operator():
         "object detection box position",
         "object detection box proba",
         "object detection box class",
+        "pose estimation",
+        "pose estimation keypoints",
+        "pose estimation keypoints proba",
     ]
 
-    tasks_name = [task.name for task in Tasks]
-    assert tasks_name.sort() == possible_tasks.sort()
+    task_attrs = _task_attributes(Tasks)
+    expected_task_names = sorted(task.upper().replace(" ", "_") for task in possible_tasks)
+    assert sorted(task_attrs.keys()) == expected_task_names
 
-    # get by enum
+    # Every string name resolves to the matching attribute on `Tasks`
+    for task_name in possible_tasks:
+        attr_name = task_name.upper().replace(" ", "_")
+        assert get_operator(task_name) is getattr(Tasks, attr_name)
+
+    # get by attribute
     assert get_operator(Tasks.CLASSIFICATION) is predictions_operator
     assert (
         get_operator(Tasks.REGRESSION) is predictions_operator
     )  # TODO, change when there is a real regression operator
     assert get_operator(Tasks.OBJECT_DETECTION) is object_detection_operator
     assert get_operator(Tasks.SEMANTIC_SEGMENTATION) is semantic_segmentation_operator
+    assert get_operator(Tasks.POSE_ESTIMATION) is pose_estimation_operator
+    assert get_operator(Tasks.POSE_ESTIMATION_KEYPOINTS) is Tasks.POSE_ESTIMATION_KEYPOINTS
+    assert (
+        get_operator(Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA) is Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA
+    )
 
     # get by string
     assert get_operator("classification") is predictions_operator
@@ -79,6 +100,9 @@ def test_get_operator():
     )  # TODO, change when there is a real regression operator
     assert get_operator("object detection") is object_detection_operator
     assert get_operator("semantic segmentation") is semantic_segmentation_operator
+    assert get_operator("pose estimation") is pose_estimation_operator
+    assert get_operator("pose estimation keypoints") is Tasks.POSE_ESTIMATION_KEYPOINTS
+    assert get_operator("pose estimation keypoints proba") is Tasks.POSE_ESTIMATION_KEYPOINTS_PROBA
 
     # assert a not valid string does not work
     with pytest.raises(AssertionError):
@@ -92,22 +116,25 @@ def test_get_operator():
     not_a_function = [1, 2, 3]
 
     for operator in [function_with_2_arguments, not_a_function]:
-        try:
+        with pytest.raises(InvalidOperatorException):
             get_operator(operator)
-        except InvalidOperatorException:
-            pass
 
 
 def test_proposed_operators():
-    # ensure all proposed operators are operators
-    for operator in [task.value for task in Tasks]:
-        check_operator(operator)
+    # ensure all proposed operators are valid operators
+    task_attrs = _task_attributes(Tasks)
+    assert len(task_attrs) > 0
+    for operator in task_attrs.values():
+        assert check_operator(operator)
 
 
 def test_enum_shortcut():
-    # ensure all proposed operators are operators
-    for operator in [task.value for task in xplique.Tasks]:
-        check_operator(operator)
+    # ensure all proposed operators are accessible via `xplique.Tasks`
+    assert xplique.Tasks is Tasks
+    task_attrs = _task_attributes(xplique.Tasks)
+    assert len(task_attrs) > 0
+    for operator in task_attrs.values():
+        assert check_operator(operator)
 
 
 def test_watch_layer_exposes_feature_maps_and_restore_layer_call():

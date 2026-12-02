@@ -42,6 +42,7 @@ nav:
       - Classification: api/attributions/classification.md
       - Object Detection: api/attributions/object_detection.md
       - Object Detection Adapters: api/attributions/object_detection_adapters.md
+      - Pose Estimation: api/attributions/pose_estimation.md
       - Regression: api/attributions/regression.md
       - Semantic Segmentation: api/attributions/semantic_segmentation.md
   - Concept based:

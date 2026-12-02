@@ -19,7 +19,7 @@ from xplique.attributions import (
     SquareGrad,
     VarGrad,
 )
-from xplique.commons.operators import regression_operator
+from xplique.commons.operators import predictions_operator, regression_operator
 
 from ..utils import generate_data, generate_model, generate_regression_model
 
@@ -52,12 +52,19 @@ def test_predictions_operator():
     x, y = generate_data(input_shape, nb_labels, samples)
     classification_model = generate_model(input_shape, nb_labels)
 
-    methods = default_methods(classification_model, regression_operator)
+    x_tensor = tf.cast(x, tf.float32)
+    y_tensor = tf.cast(y, tf.float32)
+    expected_scores = tf.reduce_sum(classification_model(x_tensor) * y_tensor, axis=-1)
+    scores = predictions_operator(classification_model, x_tensor, y_tensor)
+    np.testing.assert_allclose(scores.numpy(), expected_scores.numpy(), rtol=1e-6, atol=1e-6)
+
+    methods = default_methods(classification_model, predictions_operator)
     for method in methods:
         assert hasattr(method, "inference_function")
         assert hasattr(method, "batch_inference_function")
         assert hasattr(method, "gradient")
         assert hasattr(method, "batch_gradient")
+        assert method.inference_function is predictions_operator
 
         phis = method(x, y)
 
